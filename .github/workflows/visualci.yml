@@ -1,0 +1,53 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  figures:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash -l {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: false
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: pygmt
+          cache-environment: true
+          create-args: >-
+            python=3.13
+            gmt=6.7.0
+            ghostscript=10.08.0
+            numpy
+            pandas
+            xarray
+            packaging
+            pip
+            pytest
+            pytest-mpl
+            pytest-xdist
+
+      - name: Install PyGMT
+        run: python -m pip install --no-deps -e .
+
+      - name: Draw the image-comparison figures
+        # Writes every figure instead of comparing; VisualCI compares them with the approved ones
+        env:
+          GMT_DATA_SERVER: https://opentopography.s3.sdsc.edu/gmtdata
+        run: |
+          mkdir -p tmp-test-dir && cd tmp-test-dir
+          PYGMT_USE_EXTERNAL_DISPLAY=false pytest -n 4 -m mpl_image_compare \
+            -o addopts="--color=yes" --mpl --mpl-generate-path="$GITHUB_WORKSPACE/visualci-out" --pyargs pygmt
+          find "$GITHUB_WORKSPACE/visualci-out" -name '*.png' | wc -l
+
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
